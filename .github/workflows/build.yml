@@ -18,6 +18,17 @@ on:
   repository_dispatch:
     types:
       - vanillasu-updated
+  workflow_call:
+    inputs:
+      kernel_sha:
+        required: true
+        type: string
+      vanillasu_sha:
+        required: false
+        type: string
+      vanillasu_branch:
+        required: false
+        type: string
   workflow_dispatch:
     inputs:
       vanillasu_sha:
@@ -29,7 +40,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  group: build-${{ github.workflow }}-${{ inputs.kernel_sha && format('{0}-{1}', github.run_id, github.run_attempt) || (github.event_name == 'push' && github.sha || github.ref) }}
   cancel-in-progress: true
 
 defaults:
@@ -65,13 +76,22 @@ jobs:
       - name: Checkout sources
         uses: actions/checkout@v4
         with:
+          repository: ${{ inputs.kernel_sha && 'vanilla-kernel/VanillaKernel' || github.repository }}
+          ref: ${{ inputs.kernel_sha || github.sha }}
           submodules: recursive
+          persist-credentials: false
 
       - name: Prepare submodule metadata
         env:
-          DISPATCH_BRANCH: ${{ github.event.client_payload.branch || '' }}
-          SUBMODULE_SHA: ${{ github.event.client_payload.sha || github.event.client_payload.vanillasu_sha || github.event.client_payload.submodule_sha || github.event.inputs.submodule_sha || github.event.inputs.vanillasu_sha || '' }}
+          DISPATCH_BRANCH: ${{ inputs.vanillasu_branch || github.event.client_payload.branch || '' }}
+          SUBMODULE_SHA: ${{ inputs.vanillasu_sha || github.event.client_payload.sha || github.event.client_payload.vanillasu_sha || github.event.client_payload.submodule_sha || github.event.inputs.submodule_sha || github.event.inputs.vanillasu_sha || '' }}
+          KERNEL_SHA: ${{ inputs.kernel_sha || '' }}
         run: |
+          set -euo pipefail
+          if [ -n "$KERNEL_SHA" ] && [ "$(git rev-parse HEAD)" != "$KERNEL_SHA" ]; then
+            echo '::error::Kernel checkout does not match the requested commit'
+            exit 1
+          fi
           read -r key submodule_path < <(git config --file .gitmodules --get-regexp '\.path$' | head -n 1)
           submodule_name="${key#submodule.}"
           submodule_name="${submodule_name%.path}"
@@ -101,6 +121,10 @@ jobs:
               exit 1
             fi
 
+            if [ -n "$KERNEL_SHA" ] && ! git -C "$submodule_path" merge-base --is-ancestor "$SUBMODULE_SHA" FETCH_HEAD; then
+              echo '::error::VanillaSU commit is not reachable from the requested branch'
+              exit 1
+            fi
             git -C "$submodule_path" checkout --detach "$SUBMODULE_SHA"
             submodule_short="$(git -C "$submodule_path" rev-parse --short HEAD)"
             echo "ARTIFACT=VanillaKernel-${GITHUB_SHA}-${submodule_short}.zip" >> "$GITHUB_ENV"

@@ -22,6 +22,10 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      branch: ${{ steps.prepare.outputs.branch }}
+      sha: ${{ steps.prepare.outputs.sha }}
+      base_sha: ${{ steps.prepare.outputs.base_sha }}
     steps:
       - name: Checkout base branch
         uses: actions/checkout@v4
@@ -30,8 +34,10 @@ jobs:
           fetch-depth: 0
           token: ${{ env.GH_TOKEN }}
 
-      - name: Merge upstream and create pull request
+      - name: Prepare upstream merge
+        id: prepare
         run: |
+          base_sha="$(git rev-parse HEAD)"
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
@@ -47,7 +53,7 @@ jobs:
             printf '%s\n' 'A LineageOS sync pull request is already open.'
             exit 0
           fi
-          branch="chore/sync-lineageos-upstream-$(date -u +%d.%m)"
+          branch="chore/sync-lineageos-upstream-$(date -u +%d.%m)-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
             printf '::error::Branch %s already exists; refusing to overwrite it.\n' "$branch"
             exit 1
@@ -65,6 +71,32 @@ jobs:
             exit 1
           fi
           git push origin "HEAD:refs/heads/$branch"
-          gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --head "$branch" \
+          printf 'branch=%s\nsha=%s\nbase_sha=%s\n' "$branch" "$(git rev-parse HEAD)" "$base_sha" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: sync
+    if: needs.sync.outputs.sha != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.yml
+    with:
+      kernel_sha: ${{ needs.sync.outputs.sha }}
+
+  pull-request:
+    needs: [sync, build]
+    runs-on: ubuntu-latest
+    env:
+      BRANCH: ${{ needs.sync.outputs.branch }}
+      CANDIDATE_SHA: ${{ needs.sync.outputs.sha }}
+      BASE_SHA: ${{ needs.sync.outputs.base_sha }}
+    steps:
+      - name: Verify refs and create pull request
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)" = "$CANDIDATE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$BASE_BRANCH" --jq .sha)" = "$BASE_SHA"
+          open_branches="$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --state open --limit 1000 --json headRefName --jq '.[].headRefName')"
+          if grep -q '^chore/sync-lineageos-upstream-' <<< "$open_branches"; then exit 0; fi
+          gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --head "$BRANCH" \
             --title "Sync LineageOS upstream $UPSTREAM_BRANCH" \
-            --body "Merge LineageOS $UPSTREAM_BRANCH at $upstream_sha into $BASE_BRANCH."
+            --body "Validated kernel commit: $CANDIDATE_SHA"
