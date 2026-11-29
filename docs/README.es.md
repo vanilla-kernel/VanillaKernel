@@ -3,6 +3,8 @@
 ![Banner](../kernel/banner.svg)
 # Vanilla Kernel - experiencia sin Magisk
 
+> Traducción realizada con ayuda de IA.
+
 Proyecto para añadir **VanillaSU** (un fork de KernelSU con **SUSFS**) y **parches útiles** a **LineageOS** sin perder la experiencia original en OnePlus 9 Pro.
 
 ## Características

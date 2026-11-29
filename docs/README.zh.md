@@ -3,6 +3,8 @@
 ![Banner](../kernel/banner.svg)
 # Vanilla Kernel - 无需 Magisk 的体验
 
+> 翻译由人工智能协助完成。
+
 本项目为 OnePlus 9 Pro 的 **LineageOS** 加入 **VanillaSU**（带有 **SUSFS** 的 KernelSU 分支）和**实用补丁**，同时保留原生体验。
 
 ## 功能
