@@ -2,13 +2,15 @@
 
 set -euo pipefail
 
-OUT_DIR="out"
+ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+KERNEL_DIR="$ROOT_DIR/kernel"
+OUT_DIR="$ROOT_DIR/out"
 DEFCONFIG="vanillaKernel-defconfig"
-LOG_FILE="build.log"
+LOG_FILE="$ROOT_DIR/build.log"
 THREADS=$(nproc --all)
 
-RAW_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
-COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
+RAW_BRANCH=$(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
+COMMIT=$(git -C "$ROOT_DIR" rev-parse --short HEAD 2>/dev/null || echo "unknown")
 
 MAIN_BRANCH="lineage-24.0"
 
@@ -49,6 +51,7 @@ if [ $# -eq 0 ]; then
 fi
 
 mkdir -p "$OUT_DIR"
+cd "$KERNEL_DIR"
 
 case "$1" in
 	config)
@@ -59,7 +62,14 @@ case "$1" in
 	    else
 	        BASE_CONFIG="$DEFCONFIG"
 	    fi
-	    EXTRA_CONFIGS=("$@")
+		EXTRA_CONFIGS=()
+		for config in "$@"; do
+			if [[ "$config" = /* ]]; then
+				EXTRA_CONFIGS+=("$config")
+			else
+				EXTRA_CONFIGS+=("$ROOT_DIR/$config")
+			fi
+		done
 
 	    if [ ! -f "arch/arm64/configs/$BASE_CONFIG" ]; then
 	        echo "Error: Base config arch/arm64/configs/$BASE_CONFIG not found!"

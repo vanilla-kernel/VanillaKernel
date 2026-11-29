@@ -32,7 +32,7 @@ env:
   CCACHE_DIR: /home/runner/.ccache
   CLANG_COMMIT: b669748458572622ed716407611633c5415da25c
   CLANG_VERSION: clang-r416183b
-  FRAGMENT_DEFCONFIG: arch/arm64/configs/vanillaKernel-defconfig
+  FRAGMENT_DEFCONFIG: kernel/arch/arm64/configs/vanillaKernel-defconfig
   IMAGE: out/arch/arm64/boot/Image.gz
   REPO_URL: https://github.com/${{ github.repository }}
 
@@ -185,18 +185,18 @@ jobs:
       - name: Build config
         run: |
           set -o pipefail
-          ./tools/build.sh config "$BASE_DEFCONFIG" "$FRAGMENT_DEFCONFIG" 2>&1 | tee "$BUILD_LOG"
+          ./scripts/build.sh config "$BASE_DEFCONFIG" "$FRAGMENT_DEFCONFIG" 2>&1 | tee "$BUILD_LOG"
 
       - name: Verify defconfig fragment
         run: |
           set -o pipefail
-          ./tools/check-fragment.sh "$FRAGMENT_DEFCONFIG" out/.config 2>&1 | tee -a "$BUILD_LOG"
+          ./kernel/tools/check-fragment.sh "$FRAGMENT_DEFCONFIG" out/.config 2>&1 | tee -a "$BUILD_LOG"
 
       - name: Build kernel
         run: |
           cp "$BUILD_LOG" "$RUNNER_TEMP/pre-kernel.log"
 
-          if ./tools/build.sh kernel; then
+          if ./scripts/build.sh kernel; then
             kernel_status=0
           else
             kernel_status=$?
@@ -222,7 +222,7 @@ jobs:
           rm -rf "$package_dir"
           install -d "$package_dir"
 
-          cp -a tools/anykernel3/. "$package_dir"/
+          cp -a kernel/tools/anykernel3/. "$package_dir"/
           cp "$IMAGE" "$package_dir"/
 
           (
