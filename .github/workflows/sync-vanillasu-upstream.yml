@@ -1,0 +1,81 @@
+name: Sync VanillaSU upstream
+
+on:
+  schedule:
+    - cron: '0 10 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-vanillasu-upstream
+  cancel-in-progress: false
+
+env:
+  BASE_BRANCH: ${{ vars.SYNC_BASE_BRANCH || github.event.repository.default_branch }}
+  GH_TOKEN: ${{ secrets.SYNC_GITHUB_TOKEN || github.token }}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE_BRANCH }}
+          fetch-depth: 0
+          token: ${{ env.GH_TOKEN }}
+
+      - name: Update VanillaSU and create pull request
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          mapfile -t keys < <(git config --file .gitmodules --name-only --get-regexp '^submodule\..*\.url$')
+          paths=()
+          for key in "${keys[@]}"; do
+            url="$(git config --file .gitmodules --get "$key")"
+            case "$url" in
+              https://github.com/vanilla-kernel/VanillaSU.git|https://github.com/vanilla-kernel/VanillaSU|git@github.com:vanilla-kernel/VanillaSU.git)
+                paths+=("$(git config --file .gitmodules --get "${key%.url}.path")")
+                ;;
+            esac
+          done
+          if [ "${#paths[@]}" -ne 1 ]; then
+            printf '%s\n' '::error::Expected exactly one VanillaSU submodule in .gitmodules.'
+            exit 1
+          fi
+          path="${paths[0]}"
+          git submodule update --init -- "$path"
+          git -C "$path" fetch --no-tags origin refs/heads/main
+          old_sha="$(git rev-parse "HEAD:$path")"
+          new_sha="$(git -C "$path" rev-parse FETCH_HEAD)"
+          if [ "$old_sha" = "$new_sha" ]; then
+            printf '%s\n' 'VanillaSU is already up to date.'
+            exit 0
+          fi
+          if ! git -C "$path" merge-base --is-ancestor "$old_sha" "$new_sha"; then
+            printf '%s\n' '::error::VanillaSU main does not contain the pinned commit; refusing to update.'
+            exit 1
+          fi
+          open_branches="$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --state open --limit 1000 --json headRefName --jq '.[].headRefName')"
+          if grep -q '^chore/sync-vanillasu-upstream-' <<< "$open_branches"; then
+            printf '%s\n' 'A VanillaSU sync pull request is already open.'
+            exit 0
+          fi
+          branch="chore/sync-vanillasu-upstream-$(date -u +%d.%m)"
+          if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+            printf '::error::Branch %s already exists; refusing to overwrite it.\n' "$branch"
+            exit 1
+          fi
+          git switch -c "$branch"
+          git -C "$path" checkout --detach "$new_sha"
+          git add -- "$path"
+          git commit -m 'update VanillaSU submodule'
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --head "$branch" \
+            --title 'Sync VanillaSU upstream' \
+            --body "Update VanillaSU main from $old_sha to $new_sha."

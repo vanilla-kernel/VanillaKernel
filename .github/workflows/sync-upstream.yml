@@ -1,4 +1,4 @@
-name: Sync Upstream
+name: Sync LineageOS upstream
 
 on:
   schedule:
@@ -7,139 +7,64 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
-  group: sync-upstream
+  group: sync-lineageos-upstream
   cancel-in-progress: false
 
 env:
-  UPSTREAM_REPOSITORY: LineageOS/android_kernel_oneplus_sm8350
-  UPSTREAM_BRANCH: lineage-23.2
-  DOWNSTREAM_BRANCH: lineage-23.2
+  BASE_BRANCH: ${{ vars.SYNC_BASE_BRANCH || github.event.repository.default_branch }}
+  UPSTREAM_BRANCH: ${{ vars.LINEAGEOS_UPSTREAM_BRANCH || 'lineage-24.0' }}
+  GH_TOKEN: ${{ secrets.SYNC_GITHUB_TOKEN || github.token }}
 
 jobs:
   sync:
-    name: Merge upstream into downstream
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    outputs:
-      merged: ${{ steps.merge.outputs.merged }}
-      sha: ${{ steps.merge.outputs.sha }}
-
+    timeout-minutes: 30
     steps:
-      - name: Checkout downstream branch
+      - name: Checkout base branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ env.DOWNSTREAM_BRANCH }}
+          ref: ${{ env.BASE_BRANCH }}
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ env.GH_TOKEN }}
 
-      - name: Merge upstream branch
-        id: merge
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          if git remote get-url upstream >/dev/null 2>&1; then
-            git remote set-url upstream "https://github.com/${UPSTREAM_REPOSITORY}.git"
-          else
-            git remote add upstream "https://github.com/${UPSTREAM_REPOSITORY}.git"
-          fi
-
-          git fetch upstream "${UPSTREAM_BRANCH}"
-          git checkout "${DOWNSTREAM_BRANCH}"
-
-          if git merge-base --is-ancestor "upstream/${UPSTREAM_BRANCH}" HEAD; then
-            echo "Downstream already contains upstream/${UPSTREAM_BRANCH}; nothing to do."
-            echo "merged=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if ! git merge --no-ff "upstream/${UPSTREAM_BRANCH}" -m "Merge upstream/${UPSTREAM_BRANCH} into ${DOWNSTREAM_BRANCH}"; then
-            echo "::error::Merge conflict merging upstream/${UPSTREAM_BRANCH} into ${DOWNSTREAM_BRANCH}; aborting."
-            git merge --abort || true
-            git status --porcelain
-            exit 1
-          fi
-
-          echo "merged=true" >> "$GITHUB_OUTPUT"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Push merged downstream branch
-        if: steps.merge.outputs.merged == 'true'
-        run: |
-          git push origin "HEAD:${DOWNSTREAM_BRANCH}"
-
-  release:
-    name: Build and release
-    runs-on: ubuntu-latest
-    needs: sync
-    if: needs.sync.outputs.merged == 'true'
-    timeout-minutes: 240
-    permissions:
-      contents: write
-      actions: read
-
-    steps:
-      - name: Create patch release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SHA: ${{ needs.sync.outputs.sha }}
+      - name: Merge upstream and create pull request
         run: |
           set -euo pipefail
-
-          prev="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" -q .tag_name 2>/dev/null || true)"
-          if ! printf '%s' "$prev" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            prev="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" -q '.[].tag_name' 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t . -k1,1n -k2,2n -k3,3n | tail -n 1 || true)"
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git check-ref-format --branch "$UPSTREAM_BRANCH" >/dev/null
+          git fetch --no-tags https://github.com/LineageOS/android_kernel_oneplus_sm8350.git "refs/heads/$UPSTREAM_BRANCH"
+          upstream_sha="$(git rev-parse FETCH_HEAD)"
+          if git merge-base --is-ancestor "$upstream_sha" HEAD; then
+            printf '%s\n' 'The base branch already contains the upstream commit.'
+            exit 0
           fi
-
-          if [ -z "$prev" ]; then
-            echo "::error::No previous semver release found"
+          open_branches="$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --state open --limit 1000 --json headRefName --jq '.[].headRefName')"
+          if grep -q '^chore/sync-lineageos-upstream-' <<< "$open_branches"; then
+            printf '%s\n' 'A LineageOS sync pull request is already open.'
+            exit 0
+          fi
+          branch="chore/sync-lineageos-upstream-$(date -u +%d.%m)"
+          if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+            printf '::error::Branch %s already exists; refusing to overwrite it.\n' "$branch"
             exit 1
           fi
-
-          next="$(printf '%s' "$prev" | awk -F. -v OFS=. '{$(NF)=$(NF)+1}1')"
-
-          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${next}" >/dev/null 2>&1; then
-            echo "::error::Release ${next} already exists"
+          git switch -c "$branch"
+          if ! git merge --no-ff --no-edit "$upstream_sha"; then
+            git status --short
+            git merge --abort || true
+            printf '%s\n' '::error::Upstream merge failed; resolve the conflict manually.'
             exit 1
           fi
-
-          run_id=""
-          for i in $(seq 1 60); do
-            run_id="$(gh run list --workflow "Build Kernel" --branch "${DOWNSTREAM_BRANCH}" --limit 10 --json databaseId,headSha -q "[.[] | select(.headSha == \"${SHA}\")][0].databaseId // empty" || true)"
-            if [ -n "$run_id" ]; then
-              break
-            fi
-            sleep 60
-          done
-
-          if [ -z "$run_id" ]; then
-            echo "::error::Build run for ${SHA} not found"
+          unexpected_paths="$(git diff --name-only HEAD^1 HEAD -- . ':!kernel/**')"
+          if [ -n "$unexpected_paths" ]; then
+            printf '::error::Merge changed files outside kernel/; inspect the upstream layout manually.\n%s\n' "$unexpected_paths"
             exit 1
           fi
-
-          for i in $(seq 1 120); do
-            status="$(gh run view "$run_id" --json status -q .status)"
-            if [ "$status" = "completed" ]; then
-              break
-            fi
-            sleep 90
-          done
-
-          conclusion="$(gh run view "$run_id" --json conclusion -q .conclusion)"
-          if [ "$conclusion" != "success" ]; then
-            echo "::error::Build run ${run_id} finished with ${conclusion}"
-            exit 1
-          fi
-
-          rm -rf dist
-          gh run download "$run_id" -n VanillaKernel -D dist
-          asset="$(ls dist/*.zip)"
-          mv "$asset" "VanillaKernel-${next}.zip"
-
-          body="**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${prev}...${next}
-          **Minor update:**
-          - Sync kernel with lineageos upstream"
-
-          gh release create "$next" --title "V${next}" --notes "$body" --target "${SHA}" "VanillaKernel-${next}.zip"
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --head "$branch" \
+            --title "Sync LineageOS upstream $UPSTREAM_BRANCH" \
+            --body "Merge LineageOS $UPSTREAM_BRANCH at $upstream_sha into $BASE_BRANCH."

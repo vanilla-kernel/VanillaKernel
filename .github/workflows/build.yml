@@ -8,6 +8,13 @@ on:
       - ".github/workflows/**"
       - "kernel/**"
       - "scripts/**"
+  pull_request:
+    branches:
+      - "**"
+    paths:
+      - ".github/workflows/**"
+      - "kernel/**"
+      - "scripts/**"
   repository_dispatch:
     types:
       - vanillasu-updated
@@ -22,7 +29,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.workflow }}-${{ github.ref }}
+  group: build-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 defaults:
