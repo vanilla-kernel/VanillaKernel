@@ -6,7 +6,7 @@ Project to add **VanillaSU** (a KernelSU fork with **SUSFS**) and **useful patch
 ## Features
 
 - **Base:** Linux 5.4.302, LineageOS source for OnePlus 9 Pro (`sm8350` / `lahaina`)
-- **Root:** [VanillaSU](https://github.com/vanilla-kernel/VanillaSU) - a KernelSU-Next fork, vendored as the `VanillaSU` submodule
+- **Root:** [VanillaSU](https://github.com/vanilla-kernel/VanillaSU) - a KernelSU-Next fork
 - **SUSFS:** mount/kstat/uname spoofing and related hiding features enabled
 - **Packaging:** flashable AnyKernel3 zip
 
@@ -26,7 +26,7 @@ sudo apt-get install -y \
 
 ## Toolchain
 
-Clang **r416183b** (the same toolchain the CI uses - see `.github/workflows/build.yml`):
+Clang **r416183b**:
 
 ```bash
 mkdir -p ~/clang
@@ -56,10 +56,6 @@ tools/build.sh config vendor/lahaina-qgki_defconfig arch/arm64/configs/vanillaKe
 # Build kernel:
 tools/build.sh kernel
 ```
-
-The CI builds the kernel on every push to `lineage-23.2` (stable) and
-`lineage-23.2-test` (unstable), and uploads the flashable AnyKernel3 zip as a
-workflow artifact.
 
 ## Installation
 
