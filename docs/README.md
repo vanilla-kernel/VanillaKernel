@@ -1,4 +1,6 @@
-![Banner](banner.svg)
+[English](README.md) | [العربية](README.ar.md) | [Español](README.es.md) | [中文](README.zh.md) | [Русский](README.ru.md) | [Français](README.fr.md)
+
+![Banner](../kernel/banner.svg)
 # Vanilla Kernel - Magiskless experience
 
 Project to add **VanillaSU** (a KernelSU fork with **SUSFS**) and **useful patches** to **LineageOS** without losing vanilla for OnePlus 9 Pro
@@ -44,22 +46,22 @@ Make sure the `VanillaSU` submodule is checked out first:
 git submodule update --init --recursive
 ```
 
-The `build.sh` script in the tools/ directory accepts the following commands:
+Run the following commands from the repository root:
 
 ```bash
 # Generate configuration (requires base defconfig, e.g. vendor/lahaina-qgki_defconfig):
-tools/build.sh config vendor/lahaina-qgki_defconfig
+scripts/build.sh config vendor/lahaina-qgki_defconfig
 
 # Or generate with a config fragment (merge):
-tools/build.sh config vendor/lahaina-qgki_defconfig arch/arm64/configs/vanillaKernel-defconfig
+scripts/build.sh config vendor/lahaina-qgki_defconfig kernel/arch/arm64/configs/vanillaKernel-defconfig
 
 # Build kernel:
-tools/build.sh kernel
+scripts/build.sh kernel
 ```
 
 ## Installation
 
-Flash the resulting `VanillaKernel-*.zip` from a custom recovery.
+The kernel build produces `out/arch/arm64/boot/Image.gz`. CI packages it into a flashable `VanillaKernel-*.zip`; flash that ZIP from a custom recovery.
 
 ## Credits
 
@@ -71,4 +73,4 @@ Flash the resulting `VanillaKernel-*.zip` from a custom recovery.
 
 ## License
 
-Released under the terms of the GNU General Public License v2. See `COPYING`.
+Released under the terms of the GNU General Public License v2. See [COPYING](../kernel/COPYING).
