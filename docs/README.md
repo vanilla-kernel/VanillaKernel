@@ -3,17 +3,13 @@
 ![Banner](../kernel/banner.svg)
 # Vanilla Kernel - Magiskless experience
 
-Project to add **VanillaSU** (a KernelSU fork with **SUSFS**) and **useful patches** to **LineageOS** without losing vanilla for OnePlus 9 Pro
+Project to add **KernelSU** and **useful patches** to **LineageOS**
 
 ## Features
 
-- **Base:** Linux 5.4.302, LineageOS source for OnePlus 9 Pro (`sm8350` / `lahaina`)
-- **Root:** [VanillaSU](https://github.com/vanilla-kernel/VanillaSU) - a KernelSU-Next fork
-- **SUSFS:** mount/kstat/uname spoofing and related hiding features enabled
-- **Packaging:** flashable AnyKernel3 zip
-
-## Warning
-Installing kernels older than 2.1.1 causes bootloop in the system and recovery due to upstream updates
+- **Base:** LineageOS Kernel & Linux 5.4.302
+- **Root:** KernelSU Next with multi-manager support ( **Use KernelSU Manager**! )
+- **Hiding**: SUSFS & ZeroMount
 
 ## Dependencies
 
