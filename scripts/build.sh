@@ -12,7 +12,7 @@ THREADS=$(nproc --all)
 RAW_BRANCH=$(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
 COMMIT=$(git -C "$ROOT_DIR" rev-parse --short HEAD 2>/dev/null || echo "unknown")
 
-MAIN_BRANCH="lineage-24.0"
+MAIN_BRANCH="main"
 
 if command -v ccache >/dev/null 2>&1; then
 	CC_WRAPPER="ccache "
